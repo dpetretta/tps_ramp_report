@@ -1027,29 +1027,51 @@ function(a,b,c){if(!Vd(b))throw Error(n(200));return Wd(null,a,b,!1,c)};Q.unmoun
       note && h('div', { style:{ fontSize:11, color:C.muted, marginTop:6 }}, note));
   }
 
+  // HVS appraisal (MM&R Valuation / HVS, Dec 1, 2021, ref. 2021160058), Figure 6-5 p. 99 (also Figure 1-1 p. 7).
+  // Year 1 = fiscal 2021/22 (Dec 2021 – Nov 2022); Stabilized = 2023/24. Hotel opened Apr 2021.
+  const HIEX_HVS = {
+    yr1:  { occ:66, adr:137.09, revpar:90.48,  label:'HVS Yr 1 (2021/22)' },
+    stab: { occ:73, adr:161.89, revpar:118.18, label:'Stabilized (2023/24)' },
+  };
+
   function hiexTooltip(key, prefix, unit) {
     return function T({ active, payload, label }) {
       if (!active || !payload?.length) return null;
-      const a = payload.find(p => p.dataKey === key), l = payload.find(p => p.dataKey === key + 'Ly');
+      const row = payload[0].payload || {};
       const f = v => unit === '%' ? v.toFixed(1) : v.toFixed(2);
+      const act = row[key], ly = row[key + 'Ly'], y1 = HIEX_HVS.yr1[key], st = HIEX_HVS.stab[key];
+      const d = act != null ? act - st : null;
       return h('div', { style:{ background:C.white, border:'1px solid #dde3ea', borderRadius:8, padding:'10px 14px', fontSize:13, boxShadow:'0 4px 16px rgba(0,0,0,0.12)' }},
         h('div', { style:{ fontWeight:700, color:C.navy, marginBottom:4 }}, label),
-        a && a.value != null && h('div', { style:{ color:C.teal }}, 'Actual: ', h('b', null, `${prefix}${f(a.value)}${unit}`)),
-        l && l.value != null && h('div', { style:{ color:C.gold }}, 'Last year: ', h('b', null, `${prefix}${f(l.value)}${unit}`)));
+        act != null && h('div', { style:{ color:C.teal }}, 'Actual: ', h('b', null, `${prefix}${f(act)}${unit}`)),
+        h('div', { style:{ color:C.gold }}, 'HVS Yr 1: ', h('b', null, `${prefix}${f(y1)}${unit}`)),
+        h('div', { style:{ color:C.slate }}, 'Stabilized: ', h('b', null, `${prefix}${f(st)}${unit}`)),
+        d != null && h('div', { style:{ color: d >= 0 ? C.green : C.red, fontWeight:700, marginTop:4 }},
+          `${d >= 0 ? '▲' : '▼'} ${prefix}${Math.abs(d).toFixed(unit === '%' ? 1 : 2)}${unit === '%' ? ' pp' : ''} vs Stabilized`),
+        ly != null && h('div', { style:{ color:C.muted, marginTop:4 }}, 'Last year: ', h('b', null, `${prefix}${f(ly)}${unit}`)));
     };
   }
 
-  function HiexChart({ data, k, prefix, unit, domain }) {
+  function HiexChart({ data, k, prefix, unit, domain, height }) {
+    const y1 = HIEX_HVS.yr1[k], st = HIEX_HVS.stab[k];
+    const fv = v => unit === '%' ? `${v}%` : `${prefix}${v.toFixed(2)}`;
+    const rows = data.map(r => ({ ...r, hvsYr1: y1, hvsStab: st }));
+    const yr1Pos = y1 < st ? 'insideTopRight' : 'insideBottomRight', stPos = y1 < st ? 'insideBottomRight' : 'insideTopRight';  // lower line: label below it; upper line: label above it
     return h(ChartCard, null,
-      h(ResponsiveContainer, { width:'100%', height:280 },
-        h(LineChart, { data, margin:{ top:8, right:24, bottom:4, left:0 }},
+      h(ResponsiveContainer, { width:'100%', height: height || 300 },
+        h(LineChart, { data:rows, margin:{ top:8, right:24, bottom:4, left:0 }},
           h(CartesianGrid, { strokeDasharray:'3 3', stroke:'#EEF2F5' }),
           h(XAxis, { dataKey:'label', tick:{ fontSize:12, fill:C.muted }}),
           h(YAxis, { tickFormatter: v => `${prefix}${v}${unit}`, domain: domain || ['auto','auto'], tick:{ fontSize:12, fill:C.muted }}),
           h(Tooltip, { content: h(hiexTooltip(k, prefix, unit)) }),
           h(Legend, { wrapperStyle:{ fontSize:12, paddingTop:8 }}),
-          h(Line, { type:'monotone', dataKey:k, stroke:C.teal, strokeWidth:2.5, dot:{ r:4, fill:C.teal }, name:'Actual', connectNulls:true }),
-          h(Line, { type:'monotone', dataKey:k + 'Ly', stroke:C.gold, strokeWidth:2, strokeDasharray:'6 3', dot:false, name:'Last year (report LY-MTD)', connectNulls:false }))));
+          h(ReferenceLine, { y:y1, stroke:C.gold, strokeDasharray:'6 3', ifOverflow:'extendDomain',
+            label:{ value:`HVS Yr 1 Avg: ${fv(y1)}`, position:yr1Pos, fontSize:10, fill:C.gold }}),
+          h(ReferenceLine, { y:st, stroke:C.slate, strokeDasharray:'4 2', ifOverflow:'extendDomain',
+            label:{ value:`Stabilized: ${fv(st)}`, position:stPos, fontSize:10, fill:C.slate }}),
+          h(Line, { type:'monotone', dataKey:k, stroke:C.teal, strokeWidth:2.5, dot:{ r:4, fill:C.teal }, name:`Actual ${k === 'occ' ? 'Occupancy %' : k === 'adr' ? 'ADR' : 'RevPAR'}`, connectNulls:true }),
+          h(Line, { type:'monotone', dataKey:'hvsYr1', stroke:C.gold, strokeWidth:2, strokeDasharray:'6 3', dot:false, activeDot:false, name:`HVS Yr 1 Benchmark (${fv(y1)})` }),
+          h(Line, { type:'monotone', dataKey:'hvsStab', stroke:C.slate, strokeWidth:2, strokeDasharray:'4 2', dot:false, activeDot:false, name:`HVS Stabilized (${fv(st)})` }))));
   }
 
   function HiexApp() {
@@ -1089,7 +1111,8 @@ function(a,b,c){if(!Vd(b))throw Error(n(200));return Wd(null,a,b,!1,c)};Q.unmoun
           h('div', { style:{ fontSize:10, fontWeight:700, letterSpacing:'0.1em', color:C.goldLight, textTransform:'uppercase', marginBottom:8 }}, 'Source & Comparisons'),
           h('div', { style:{ display:'flex', gap:6, flexWrap:'wrap' }},
             h(Chip, { label:'Source', value:'HotelKey GM Report (daily “Manager Flash”)', color:C.white }),
-            h(Chip, { label:'Comparison', value:'Same period last year (report LY-M-T-D)', color:C.goldLight }),
+            h(Chip, { label:'Benchmark', value:'HVS appraisal (Dec 2021): Yr 1 66% · $137.09 | Stabilized 73% · $161.89', color:C.goldLight }),
+            h(Chip, { label:'Comparison', value:'Same period last year (report LY-M-T-D)', color:C.white }),
             h(Chip, { label:'Budget', value:'Not in report — not shown', color:C.teal2 })))),
       h('div', { style:{ background:C.white, borderBottom:'1px solid #DDE3EA', padding:'0 36px', display:'flex', gap:4 }},
         tabs.map(t => h(Tab, { key:t.id, label:t.label, active:tab===t.id, onClick:()=>setTab(t.id) }))),
@@ -1097,12 +1120,14 @@ function(a,b,c){if(!Vd(b))throw Error(n(200));return Wd(null,a,b,!1,c)};Q.unmoun
         tab === 'overview' && h('div', null,
           latestFull && cards(latestFull, { subtitle:'Most Recent Full Month vs. Same Month Last Year', title:`Performance Scorecard — ${latestFull.label}` }),
           cur && cur.partial && cards(cur, { subtitle:`${cur.days}-day read — current month vs. same period last year`, title:`Month to Date — ${cur.label}` }),
-          h(SectionHeader, { subtitle:'Monthly Occupancy vs. Last Year', title:'Occupancy Trend' }),
-          h(HiexChart, { data:series, k:'occ', prefix:'', unit:'%', domain:[0,100] })),
+          h(SectionHeader, { subtitle:'Monthly Average vs. HVS Year 1 (66%) and Stabilized (73%) Benchmarks', title:'Occupancy Ramp Trajectory' }),
+          h(HiexChart, { data:series, k:'occ', prefix:'', unit:'%', domain:[0,100] }),
+          h('div', { style:{ fontSize:11, color:C.muted, margin:'-12px 4px 24px', lineHeight:1.6 }},
+            'HVS benchmarks: full narrative appraisal by HVS Consulting & Valuation, Dec 1, 2021 (Figure 6-5, p. 99). Year 1 = fiscal 2021/22 (Dec 2021 – Nov 2022); Stabilized = 2023/24 onward (study dollars, not inflated). Same-month last year is shown in the tooltip and scorecards (HotelKey history starts Jul 2025).')),
         tab === 'trends' && h('div', null,
-          h(SectionHeader, { subtitle:'Monthly Average Daily Rate vs. Last Year', title:'ADR Trend' }),
+          h(SectionHeader, { subtitle:'Monthly Average vs. HVS Year 1 ($137.09) and Stabilized ($161.89) Benchmarks', title:'Average Daily Rate (ADR)' }),
           h(HiexChart, { data:series, k:'adr', prefix:'$', unit:'' }),
-          h(SectionHeader, { subtitle:'Revenue per Available Room vs. Last Year', title:'RevPAR Trend' }),
+          h(SectionHeader, { subtitle:'Monthly Average vs. HVS Year 1 ($90.48) and Stabilized ($118.18) Benchmarks', title:'Revenue Per Available Room (RevPAR)' }),
           h(HiexChart, { data:series, k:'revpar', prefix:'$', unit:'' })),
         tab === 'data' && h('div', null,
           h(SectionHeader, { subtitle:'All months on file', title:'Monthly Data' }),
